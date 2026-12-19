@@ -1,0 +1,453 @@
+.page {
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse 85% 560px at 30% 0, #244852, transparent),
+    linear-gradient(#172327, #121114 670px);
+  color: #fbfaff;
+  font:
+    15px/1.4 Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  letter-spacing: -0.014em;
+  --a: #d9bdfe;
+  --m: #c5c4cc;
+  padding: 0 5% 82px;
+  color-scheme: dark;
+}
+.page,
+.page * {
+  box-sizing: border-box;
+}
+.page header,
+.page main,
+.page footer > div {
+  max-width: 990px;
+  margin: auto;
+}
+.page button,
+.page nav,
+.page header,
+.page strong,
+.row,
+.title,
+.page a,
+.top,
+.controls,
+.times,
+.tools,
+.page label,
+.detail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page button,
+.page a,
+.page select,
+.page input {
+  cursor: pointer;
+}
+.page button,
+.page select {
+  border: none;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 630;
+  text-align: left;
+  color: inherit;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 18px;
+  justify-content: center;
+  transition: background 0.18s;
+}
+.page button:disabled {
+  opacity: 0.58;
+}
+.page button:hover:enabled {
+  background: #ffffff10;
+}
+.page :focus-visible {
+  outline: 3px solid var(--a);
+  outline-offset: 2px;
+}
+.page header {
+  height: 82px;
+  font-size: 13px;
+  color: #b6cacc;
+  gap: 20px;
+}
+.page strong {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  gap: 8px;
+  color: white;
+}
+.page strong svg {
+  stroke-width: 2.8;
+  width: 30px;
+  height: 30px;
+  color: var(--a);
+}
+.page a {
+  font-size: 14px;
+  color: #fff;
+  text-decoration: none;
+  margin-left: auto;
+  gap: 6px;
+}
+.page main {
+  display: grid;
+  grid-template-columns: 1fr minmax(330px, 43%);
+  gap: clamp(44px, 7vw, 100px);
+  align-items: start;
+}
+.page h1,
+.page h2 {
+  margin: 0;
+  line-height: 1.14;
+  font-weight: 810;
+  letter-spacing: -0.04em;
+}
+.page h1 {
+  font-size: 43px;
+}
+.title {
+  margin: 8px 0 19px;
+}
+.title button {
+  background: #ffffff14;
+}
+.page nav {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.page nav button {
+  background: #19171dcc;
+  font-size: 14px;
+  min-height: 36px;
+  padding: 0 16px;
+  font-weight: 570;
+}
+.page nav button[aria-pressed="true"],
+.page .play {
+  color: #281339;
+  background: var(--a);
+}
+.page nav button[aria-pressed="true"]:hover,
+.page .play:hover:enabled {
+  background: #eddfff;
+}
+.page h2 {
+  font-size: 24px;
+  margin: 28px 0 14px;
+}
+.books {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.page .books button {
+  display: block;
+  border-radius: 12px;
+  align-self: start;
+}
+.page img,
+.placeholder {
+  display: block;
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.placeholder {
+  background: #ffffff15;
+}
+.page b {
+  display: block;
+  font-size: 16px;
+  line-height: 1.26;
+  font-weight: 710;
+}
+.books b {
+  margin: 12px 0 4px;
+  font-size: 17px;
+}
+.page small,
+.page p {
+  display: block;
+  font-size: 14px;
+  font-weight: 420;
+  color: var(--m);
+  margin-top: 3px;
+}
+.row {
+  gap: 3px;
+  margin: 0 -5px 4px -8px;
+  padding: 6px 0 6px 8px;
+  border-radius: 10px;
+}
+.row:hover {
+  background: #ffffff0b;
+}
+.page .name,
+.page footer button:first-child {
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+  gap: 14px;
+}
+.page .name:hover:enabled {
+  background: none;
+}
+.name img,
+.name .placeholder,
+.page footer img {
+  width: 58px;
+  border-radius: 7px;
+}
+.name svg,
+.row > button:last-child svg {
+  margin-left: auto;
+  color: var(--m);
+  flex-shrink: 0;
+}
+.row > button:last-child svg {
+  margin: 0;
+  color: var(--a);
+}
+.detail {
+  gap: 21px;
+}
+.detail img,
+.detail .placeholder {
+  width: 42%;
+}
+.page .follow {
+  margin-top: 10px;
+  border: 1px solid #fff7;
+  border-radius: 25px;
+  padding: 0 15px;
+  gap: 7px;
+  font-size: 14px;
+}
+.player {
+  background: linear-gradient(#477078, #222b31 62%, #201e25);
+  position: sticky;
+  top: 18px;
+  border-radius: 25px;
+  padding: 25px clamp(16px, 3vw, 34px) 20px;
+  text-align: center;
+  box-shadow: 0 24px 54px #07070935;
+}
+.top {
+  justify-content: center;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  font-weight: 740;
+  gap: 7px;
+  margin-bottom: 22px;
+}
+.page .art {
+  display: block;
+  width: 78%;
+  max-width: 275px;
+  box-shadow: 0 14px 35px #0004;
+  margin: auto;
+  border-radius: 10px;
+}
+.player h2 {
+  font-size: 26px;
+  margin: 24px 0 0;
+}
+.page .series {
+  margin: 2px auto 13px;
+  font-weight: 520;
+  min-height: 36px;
+  color: var(--a);
+  font-size: 15px;
+  gap: 4px;
+}
+.page input {
+  accent-color: var(--a);
+  width: 100%;
+  margin: 0;
+  height: 14px;
+}
+.times {
+  justify-content: space-between;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--m);
+}
+.controls {
+  justify-content: center;
+  gap: 32px;
+  margin: 5px 0 20px;
+}
+.controls button {
+  gap: 4px;
+  font-size: 12px;
+}
+.controls .play {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+}
+.play svg {
+  height: 27px;
+  width: 27px;
+}
+.tools {
+  justify-content: space-between;
+  gap: 0;
+}
+.tools label {
+  gap: 1px;
+}
+.tools select {
+  font-size: 14px;
+  background: transparent;
+}
+.tools option {
+  background: #252129;
+  color: #fff;
+}
+.tools button[aria-pressed="true"] {
+  color: var(--a);
+}
+.player > small {
+  font-size: 12px;
+  margin: 16px 0 0;
+}
+.player p {
+  text-align: left;
+  line-height: 1.6;
+}
+.page footer {
+  display: none;
+}
+@media (max-width: 795px) {
+  .page {
+    padding: 0 5% 114px;
+  }
+  .page header {
+    height: 66px;
+    gap: 13px;
+    font-size: 11px;
+  }
+  .page header strong {
+    font-size: 18px;
+  }
+  .page header a {
+    font-size: 12px;
+  }
+  .page main {
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+  .page section,
+  .player {
+    width: 100%;
+  }
+  .page h1 {
+    font-size: 32px;
+  }
+  .page h2 {
+    font-size: 22px;
+    margin-top: 23px;
+  }
+  .page nav {
+    gap: 6px;
+  }
+  .page nav button {
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .books {
+    gap: 13px;
+  }
+  .page b,
+  .books b {
+    font-size: 15px;
+  }
+  .page small {
+    font-size: 13px;
+  }
+  .player {
+    position: static;
+    border-radius: 18px;
+    scroll-margin-top: 15px;
+  }
+  .player .art {
+    max-width: 225px;
+  }
+  .player > small {
+    font-size: 12px;
+  }
+  .name img,
+  .name .placeholder {
+    width: 51px;
+  }
+  .page footer {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    position: fixed;
+    left: 3%;
+    right: 3%;
+    bottom: calc(9px + env(safe-area-inset-bottom));
+    border: 1px solid #ffffff17;
+    border-radius: 13px;
+    padding: 9px 10px;
+    background: #335159;
+    box-shadow: 0 10px 26px #0006;
+  }
+  .page footer img {
+    width: 45px;
+  }
+  .page footer b,
+  .page footer small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .page footer span {
+    min-width: 0;
+  }
+  .page footer button:first-child {
+    gap: 10px;
+  }
+  .page footer button:last-child {
+    background: var(--a);
+    color: #251a31;
+    border-radius: 50%;
+  }
+}
+@media (max-width: 390px) {
+  .page header > span {
+    display: none;
+  }
+  .page nav button {
+    padding: 0 8px;
+    font-size: 12px;
+    min-width: 0;
+  }
+  .page nav {
+    gap: 4px;
+  }
+  .page .name {
+    gap: 10px;
+  }
+  .page .tools select {
+    font-size: 13px;
+  }
+  .controls {
+    gap: 21px;
+  }
+}

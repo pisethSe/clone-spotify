@@ -1,0 +1,669 @@
+.stage {
+  background:
+    radial-gradient(ellipse at top left, #362246, transparent 58%), #101014;
+  color: #f9f8fc;
+  min-height: 100svh;
+  padding: 0 30px 20px;
+  --accent: #d9bdfe;
+  --dim: #beb9c8;
+  --soft: #2b2930;
+  --rule: 1px solid #ffffff12;
+  --ink: #20162c;
+  font:
+    500 15px/1.45 Inter,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.015em;
+  color-scheme: dark;
+}
+.stage * {
+  box-sizing: border-box;
+}
+.stage :is(h1, h2, h3, p, form, small, em, dialog) {
+  margin: 0;
+  font-family: inherit;
+  line-height: 1.4;
+  color: inherit;
+}
+.stage :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 23px;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+.stage :is(button:enabled, a):hover {
+  background: #ffffff0d;
+}
+.stage :is(button:enabled, a):active {
+  transform: scale(0.98);
+}
+.stage :is(a, button, input):focus-visible {
+  outline: 2px solid #afefdd;
+  outline-offset: 3px;
+}
+.stage button:disabled {
+  cursor: default;
+  opacity: 0.47;
+}
+.stage svg {
+  flex: none;
+}
+.stage :is(h1, h2, h3) {
+  font-size: 25px;
+  letter-spacing: -0.047em;
+  font-weight: 780;
+}
+.stage h2 {
+  font-size: 22px;
+}
+.stage small,
+.stage em,
+.stage p {
+  font-weight: 460;
+  letter-spacing: -0.01em;
+  font-style: normal;
+  color: var(--dim);
+  font-size: 13px;
+}
+.stage :is(small, strong) {
+  display: block;
+}
+.shell {
+  max-width: 990px;
+  margin: auto;
+}
+.appbar,
+.appbar > div,
+.appbar strong,
+.title,
+.controls,
+.chatbar,
+.foot,
+.bottom form,
+.sheet header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.appbar,
+.title,
+.sheet header {
+  justify-content: space-between;
+}
+.appbar {
+  height: 86px;
+}
+.appbar strong {
+  font-size: 24px;
+  letter-spacing: -0.052em;
+  font-weight: 760;
+  gap: 8px;
+}
+.appbar strong svg {
+  color: var(--accent);
+}
+.appbar button {
+  border: var(--rule);
+  background: #ffffff08;
+  padding: 4px 10px 4px 5px;
+  font-size: 14px;
+}
+.appbar a {
+  font-size: 13px;
+  color: var(--dim);
+  padding: 0 12px;
+}
+.face,
+.headphones {
+  display: grid;
+  place-items: center;
+  width: 47px;
+  height: 47px;
+  flex: none;
+  border-radius: 50%;
+  font-weight: 780;
+  color: #20152b;
+  letter-spacing: -0.025em;
+}
+.appbar .face {
+  font-size: 11px;
+  width: 28px;
+  height: 28px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 350px 1fr;
+  border: var(--rule);
+  border-radius: 22px;
+  overflow: hidden;
+  background: #19181d;
+  height: clamp(610px, calc(100svh - 160px), 810px);
+}
+.inbox,
+.chat {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.inbox {
+  padding: 22px 13px 14px;
+  border-right: var(--rule);
+}
+.title {
+  padding: 0 8px;
+}
+.controls {
+  gap: 4px;
+}
+.controls button {
+  position: relative;
+}
+.controls sup,
+.contact em b {
+  background: var(--accent);
+  color: var(--ink);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  font-weight: 750;
+}
+.controls sup {
+  position: absolute;
+  top: 0;
+  right: 1px;
+}
+.tabs {
+  display: flex;
+  gap: 7px;
+  margin: 15px 8px 18px;
+}
+.tabs button {
+  padding: 0 17px;
+  font-size: 14px;
+  background: var(--soft);
+  min-height: 35px;
+}
+.tabs button[aria-pressed="true"],
+.tabs button[aria-pressed="true"]:hover {
+  background: var(--accent);
+  color: var(--ink);
+}
+.list {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.stage .contact,
+.stage .option,
+.stage .card {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  width: 100%;
+  border-radius: 14px;
+  gap: 13px;
+  padding: 13px 12px;
+}
+.stage .contact {
+  min-height: 78px;
+  margin-bottom: 4px;
+}
+.stage .contact[aria-current="true"] {
+  background: #383041;
+}
+.contact > span:nth-child(2),
+.option > span:nth-child(2),
+.card > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.contact :is(strong, small),
+.card :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contact small {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.contact em {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  align-self: flex-start;
+  font-size: 12px;
+}
+.stage .switch {
+  font-size: 13px;
+  color: var(--dim);
+  border-top: var(--rule);
+  border-radius: 0;
+  min-height: 54px;
+}
+.chat {
+  background: linear-gradient(154deg, #342641 0%, #1b171f 48%, #151418 88%);
+}
+.chatbar {
+  padding: 17px 26px;
+  border-bottom: var(--rule);
+}
+.chatbar .face {
+  width: 42px;
+  height: 42px;
+  font-size: 14px;
+}
+.chatbar > button,
+.chatbar .controls {
+  display: none;
+}
+.history {
+  padding: 28px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff30 transparent;
+}
+.line {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 16px;
+}
+.line:last-child {
+  margin: 0;
+}
+.line[data-out="true"] {
+  justify-content: flex-end;
+}
+.line > div {
+  max-width: min(375px, 84%);
+  background: #302d36;
+  padding: 11px 15px 8px;
+  border-radius: 17px 17px 17px 5px;
+}
+.line[data-out="true"] > div {
+  background: var(--accent);
+  color: var(--ink);
+  border-radius: 17px 17px 5px 17px;
+}
+.line p {
+  color: inherit;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  line-height: 1.4;
+}
+.line em {
+  font-size: 11px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  align-items: center;
+  margin-top: 4px;
+}
+.line[data-out="true"] em {
+  color: #544065;
+}
+.stage .card {
+  background: #211e28;
+  padding: 10px;
+  gap: 12px;
+  color: white;
+  margin-bottom: 7px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.stage .card:enabled:hover {
+  background: #393043;
+}
+.line .card {
+  width: min(276px, 100%);
+}
+.line > div:has(.card) {
+  width: min(305px, 87%);
+  padding: 9px 10px;
+}
+.line .card + p {
+  padding: 2px 4px 0;
+}
+.card small {
+  color: var(--accent);
+  margin-top: 3px;
+  font-weight: 550;
+}
+.card svg {
+  color: var(--accent);
+}
+.card img,
+.option img,
+.headphones {
+  width: 50px;
+  height: 50px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.headphones {
+  background: #443058;
+  color: var(--accent);
+}
+.bottom {
+  padding: 13px 22px 22px;
+}
+.bottom form {
+  gap: 10px;
+  justify-content: space-between;
+}
+.bottom input {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  padding: 14px 18px;
+  border-radius: 24px;
+  font: inherit;
+  color: white;
+  background: #2b2930;
+  border: var(--rule);
+}
+.bottom input::placeholder {
+  color: #bdb7c6;
+}
+.bottom button[aria-label="Send"],
+.bottom button[aria-label="Share music"] {
+  background: var(--accent);
+  width: 46px;
+  height: 46px;
+  color: var(--ink);
+}
+.bottom button[aria-label="Share music"] {
+  background: #2e2638;
+  color: var(--accent);
+}
+.bottom .card {
+  background-color: #322c3b;
+}
+.foot {
+  justify-content: center;
+  gap: 7px;
+  color: var(--dim);
+  font-size: 13px;
+  margin-top: 22px;
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: #0009;
+  backdrop-filter: blur(4px);
+  padding: 16px;
+}
+.stage .sheet {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  width: 420px;
+  max-height: 86svh;
+  overflow: auto;
+  background: #201e25;
+  color: white;
+  padding: 20px;
+  border: var(--rule);
+  border-radius: 22px;
+}
+.sheet header {
+  margin-bottom: 14px;
+}
+.sheet h3 {
+  font-size: 21px;
+}
+.sheet p,
+.list p {
+  color: var(--dim);
+  line-height: 1.55;
+  font-size: 14px;
+  margin: 0 0 17px;
+}
+.list p {
+  text-align: center;
+  padding: 20px 0;
+}
+.sheet .option {
+  flex: none;
+  min-height: 62px;
+  font-weight: 650;
+  border-radius: 10px;
+  padding: 10px 6px;
+}
+.option > svg:last-child,
+.option > b {
+  color: var(--accent);
+  margin-left: auto;
+}
+.stage .sheet .primary {
+  width: 100%;
+  background: var(--accent);
+  border-radius: 40px;
+  color: var(--ink);
+  font-size: 15px;
+  min-height: 48px;
+  margin-top: 14px;
+}
+.stage .sheet .primary:hover {
+  background: #e6d4fc;
+}
+.sheet .tabs {
+  margin: 0 0 9px;
+}
+.sheet .read {
+  font-size: 13px;
+  color: var(--accent);
+  align-self: end;
+  padding: 0 8px;
+}
+.sheet .toggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 5px;
+  min-height: 56px;
+}
+.toggle span {
+  width: 46px;
+  height: 27px;
+  padding: 3px;
+  background: #4a454f;
+  border-radius: 24px;
+}
+.toggle span:before {
+  content: "";
+  display: block;
+  background: white;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+}
+.toggle[aria-checked="true"] span {
+  background: var(--accent);
+}
+.toggle[aria-checked="true"] span:before {
+  background: var(--ink);
+  margin-left: auto;
+}
+.sheet .toggle + p {
+  margin-top: 14px;
+}
+@media (max-width: 850px) {
+  .stage {
+    padding: 0 14px 14px;
+  }
+  .grid {
+    grid-template-columns: 300px 1fr;
+  }
+  .inbox {
+    padding: 18px 9px 10px;
+  }
+  .history {
+    padding: 22px 17px;
+  }
+  .stage .contact {
+    gap: 10px;
+  }
+}
+@media (max-width: 710px) {
+  .stage {
+    padding: 0;
+    background: #16151a;
+  }
+  .shell {
+    max-width: 540px;
+  }
+  .appbar {
+    padding: 0 17px;
+    height: 64px;
+  }
+  .appbar strong {
+    font-size: 19px;
+  }
+  .appbar a {
+    padding: 0;
+    font-size: 12px;
+  }
+  .appbar > div {
+    gap: 10px;
+  }
+  .appbar button {
+    font-size: 12px;
+    gap: 4px;
+    padding-right: 7px;
+  }
+  .grid {
+    display: flex;
+    height: calc(100dvh - 64px);
+    min-height: 328px;
+    border: none;
+    border-radius: 0;
+  }
+  .grid[data-chat="true"] .inbox,
+  .grid[data-chat="false"] .chat {
+    display: none;
+  }
+  .chat,
+  .inbox {
+    width: 100%;
+  }
+  .inbox {
+    padding: 16px 12px;
+  }
+  .chatbar {
+    gap: 10px;
+    padding: 12px 10px;
+  }
+  .chatbar > button,
+  .chatbar .controls {
+    display: flex;
+  }
+  .chatbar .controls {
+    margin-left: auto;
+    gap: 2px;
+  }
+  .chatbar .face {
+    width: 37px;
+    height: 37px;
+    font-size: 13px;
+  }
+  .history {
+    padding: 18px 15px;
+  }
+  .bottom {
+    padding: 10px 13px max(15px, env(safe-area-inset-bottom));
+  }
+  .bottom form {
+    gap: 7px;
+  }
+  .bottom button[aria-label="Send"],
+  .bottom button[aria-label="Share music"] {
+    width: 42px;
+    height: 42px;
+  }
+  .bottom input {
+    font-size: 16px;
+    padding: 12px 16px;
+  }
+  .foot {
+    margin: 0;
+    padding: 14px 20px;
+    font-size: 12px;
+  }
+  .backdrop {
+    padding: 0;
+    align-items: end;
+  }
+  .stage .sheet {
+    border-radius: 22px 22px 0 0;
+    padding-bottom: max(22px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 370px) {
+  .appbar {
+    padding: 0 12px;
+  }
+  .appbar strong {
+    font-size: 17px;
+    gap: 4px;
+  }
+  .appbar strong svg {
+    width: 21px;
+  }
+  .appbar > div {
+    gap: 7px;
+  }
+  .chatbar {
+    gap: 6px;
+    font-size: 14px;
+    padding: 10px 5px;
+  }
+  .chatbar > button,
+  .controls button {
+    min-width: 35px;
+  }
+  .chatbar .face {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
+  .stage .card {
+    padding: 8px;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .card img,
+  .headphones {
+    height: 40px;
+    width: 40px;
+  }
+  .stage .tabs button {
+    padding: 0 13px;
+  }
+}

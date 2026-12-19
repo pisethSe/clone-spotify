@@ -1,0 +1,616 @@
+*** Begin Patch
+*** Add File: helpers/sharedSession.tsx
++import {getServerUserSession} from "./getServerUserSession";
++import {NotAuthenticatedError,setServerSession} from "./getSetServerSession";
++
++export class SharedFailure extends Error {
++  constructor(readonly status:number,message:string){super(message);}
++}
++export async function sharedRequest(request:Request,work:(userId:number)=>Promise<unknown>){
++  const headers={"Cache-Control":"private, no-store",Vary:"Cookie"};
++  try{
++    const {user,session}=await getServerUserSession(request);
++    const expected=request.headers.get("X-Sidewave-Account");
++    if(session.passwordChangeRequired || (expected!==null&&expected!==String(user.id))){
++      throw new SharedFailure(403,"Check the signed-in account and try again.");
++    }
++    const response=Response.json(await work(user.id),{headers});
++    await setServerSession(response,{id:session.id,createdAt:session.createdAt,lastAccessed:session.lastAccessed.getTime()});
++    return response;
++  }catch(error){
++    const failure=error instanceof SharedFailure?error:
++      error instanceof NotAuthenticatedError?new SharedFailure(401,"Sign in to continue."):
++      new SharedFailure(500,"Shared playlists are unavailable. Try again.");
++    return Response.json({error:failure.message},{status:failure.status,headers});
++  }
++}
+*** Add File: endpoints/account/shared_GET.schema.ts
++import {z} from "zod";
++
++export const schema=z.object({id:z.string().uuid().optional()}).strict();
++export const access=z.enum(["editor","viewer"]);
++const role=z.enum(["owner","editor","viewer"]);
++const entry=z.object({
++  id:z.string().uuid(), name:z.string(), revision:z.number().int(), role,
++  releaseIds:z.array(z.string()),
++  members:z.array(z.object({id:z.number().int(),name:z.string(),role})),
++  invites:z.array(z.object({id:z.string().uuid(),role:access,expires:z.string()}))
++});
++export const sharedResults=z.object({playlists:z.array(entry)});
++export type SharedPlaylist=z.infer<typeof entry>;
++export type OutputType=z.infer<typeof sharedResults>;
++
++export class PlaylistError extends Error {
++  constructor(public status:number,message:string){super(message);}
++}
++
++export async function readResponse(res:Response){
++  if(res.ok)return res.json();
++  const message=await res.json().catch(()=>null);
++  throw new PlaylistError(res.status,message?.error||"Could not reach shared playlists.");
++}
++export async function getShared(account:number,id?:string,signal?:AbortSignal):Promise<OutputType>{
++  const path="/_api/account/shared"+(id?"?id="+encodeURIComponent(id):"");
++  const res=await fetch(path,{signal,credentials:"include",cache:"no-store",headers:{"X-Sidewave-Account":String(account)}});
++  return sharedResults.parse(await readResponse(res));
++}
+*** Add File: endpoints/account/shared_GET.ts
++import {sql} from "kysely";
++import {db} from "../../helpers/db";
++import {sharedRequest,SharedFailure} from "../../helpers/sharedSession";
++import {schema,sharedResults,type SharedPlaylist} from "./shared_GET.schema";
++
++export function handle(request:Request){
++  return sharedRequest(request,async user=>{
++    const params=new URL(request.url).searchParams;
++    const parsed=schema.safeParse(Object.fromEntries(params));
++    if(!parsed.success||params.size>1)throw new SharedFailure(400,"Invalid playlist.");
++    const id=parsed.data.id;
++    // One snapshot. The library list omits member information. Only the owner
++    // can see outstanding invitations, and the code is never returned here.
++    const rows=await sql<SharedPlaylist>`
++      SELECT p.id,p.name,p.revision,
++        CASE WHEN p.owner_id=${user} THEN 'owner' ELSE m.role END AS role,
++        COALESCE((SELECT jsonb_agg(i.track_id ORDER BY i.position)
++          FROM sidewave_playlist_items i WHERE i.playlist_id=p.id),'[]'::jsonb) AS "releaseIds",
++        CASE WHEN ${!!id} THEN (
++          SELECT jsonb_agg(jsonb_build_object('id',u.id,'name',u.display_name,'role',
++            CASE WHEN u.id=p.owner_id THEN 'owner' ELSE other.role END)
++            ORDER BY (u.id=p.owner_id) DESC,u.display_name,u.id)
++          FROM users u LEFT JOIN sidewave_playlist_members other
++            ON other.user_id=u.id AND other.playlist_id=p.id
++          WHERE u.id=p.owner_id OR other.user_id IS NOT NULL
++        ) ELSE '[]'::jsonb END AS members,
++        CASE WHEN ${!!id} AND p.owner_id=${user} THEN COALESCE((
++          SELECT jsonb_agg(jsonb_build_object('id',v.id,'role',v.role,'expires',v.expires_at)
++            ORDER BY v.expires_at)
++          FROM sidewave_playlist_invites v
++          WHERE v.playlist_id=p.id AND v.expires_at>now()
++        ),'[]'::jsonb) ELSE '[]'::jsonb END AS invites
++      FROM sidewave_shared_playlists p LEFT JOIN sidewave_playlist_members m
++        ON m.playlist_id=p.id AND m.user_id=${user}
++      WHERE (p.owner_id=${user} OR m.user_id IS NOT NULL)
++        ${id ? sql`AND p.id=${id}` : sql``}
++      ORDER BY p.updated_at DESC,p.id
++    `.execute(db);
++    if(id&&!rows.rows.length)throw new SharedFailure(404,"This shared playlist is no longer available.");
++    return sharedResults.parse({playlists:rows.rows});
++  });
++}
+*** Add File: endpoints/account/shared_POST.schema.ts
++import {z} from "zod";
++import {access, readResponse} from "./shared_GET.schema";
++
++const name=z.string().trim().min(1).max(60);
++const order=z.array(z.string().regex(/^[a-z0-9-]{1,120}$/)).max(100)
++  .refine(ids=>new Set(ids).size===ids.length);
++const current={id:z.string().uuid(),revision:z.number().int().positive()};
++const member=z.number().int().positive();
++export const schema=z.discriminatedUnion("action",[
++  z.object({action:z.literal("create"),name,releaseIds:order}).strict(),
++  z.object({action:z.literal("join"),code:z.string().trim().toLowerCase().uuid()}).strict(),
++  z.object({action:z.literal("edit"),...current,name,releaseIds:order}).strict(),
++  z.object({action:z.literal("invite"),...current,role:access}).strict(),
++  z.object({action:z.literal("revoke"),...current,inviteId:z.string().uuid()}).strict(),
++  z.object({action:z.literal("role"),...current,member,role:access}).strict(),
++  z.object({action:z.literal("remove"),...current,member}).strict(),
++  z.object({action:z.literal("delete"),...current}).strict(),
++  z.object({action:z.literal("leave"),...current}).strict()
++]);
++export type SharedAction=z.infer<typeof schema>;
++const receipt=z.object({id:z.string().uuid(),revision:z.number().int(),code:z.string().uuid().optional(),expires:z.string().optional()});
++export type OutputType=z.infer<typeof receipt>;
++export async function changeShared(account:number,input:SharedAction):Promise<OutputType>{
++  const result=await fetch("/_api/account/shared",{
++    method:"POST",credentials:"include",headers:{"Content-Type":"application/json","X-Sidewave-Account":String(account)},
++    body:JSON.stringify(schema.parse(input))
++  });
++  return receipt.parse(await readResponse(result));
++}
+*** Add File: endpoints/account/shared_POST.ts
++import {sql,type Transaction} from "kysely";
++import type {DB} from "../../helpers/schema";
++import {db} from "../../helpers/db";
++import {sharedRequest,SharedFailure} from "../../helpers/sharedSession";
++import {schema,type SharedAction,type OutputType} from "./shared_POST.schema";
++
++type Tx=Transaction<DB>;
++const unavailable=()=>new SharedFailure(404,"This shared playlist is no longer available.");
++const badInvite=()=>new SharedFailure(410,"That code is invalid, expired or already used.");
++const forbidden=()=>new SharedFailure(403,"You don’t have permission to do that.");
++async function digest(code:string){
++  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));
++  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
++}
++
++async function replaceTracks(tx:Tx,id:string,ids:string[]){
++  if(ids.length){
++    // Allow an existing unavailable entry to keep its place, but never add one.
++    const valid=await sql`SELECT t.id FROM sidewave_tracks t WHERE t.id IN (${sql.join(ids)})
++      AND (t.published OR EXISTS (SELECT 1 FROM sidewave_playlist_items i
++        WHERE i.playlist_id=${id} AND i.track_id=t.id)) FOR SHARE`.execute(tx);
++    if(valid.rows.length!==ids.length)throw new SharedFailure(422,"A selected track is unavailable.");
++  }
++  await sql`DELETE FROM sidewave_playlist_items WHERE playlist_id=${id}`.execute(tx);
++  if(ids.length)await sql`INSERT INTO sidewave_playlist_items(playlist_id,track_id,position)
++    VALUES ${sql.join(ids.map((track,index)=>sql`(${id},${track},${index})`))}`.execute(tx);
++}
++
++async function write(tx:Tx,user:number,input:SharedAction):Promise<OutputType>{
++  if(input.action==="create"){
++    const created=await sql<{id:string}>`INSERT INTO sidewave_shared_playlists(owner_id,name)
++      VALUES(${user},${input.name}) RETURNING id`.execute(tx);
++    const id=created.rows[0].id;
++    await replaceTracks(tx,id,input.releaseIds);
++    return {id,revision:1};
++  }
++  // Always lock the parent first. Invite claims, member changes and edits
++  // serialize in the same order, including between different API processes.
++  const hash=input.action==="join"?await digest(input.code):null;
++  const id=input.action!=="join"?input.id:
++    (await sql<{id:string}>`SELECT playlist_id AS id FROM sidewave_playlist_invites
++      WHERE digest=${hash} AND expires_at>now()`.execute(tx)).rows[0]?.id;
++  if(!id)throw badInvite();
++  const p=(await sql<{owner:number,revision:number}>`SELECT owner_id AS owner,revision
++    FROM sidewave_shared_playlists WHERE id=${id} FOR UPDATE`.execute(tx)).rows[0];
++  if(!p)throw input.action==="join"?badInvite():unavailable();
++  const owner=p.owner===user;
++  const role=owner?"owner":(await sql<{role:string}>`SELECT role FROM sidewave_playlist_members
++    WHERE playlist_id=${id} AND user_id=${user}`.execute(tx)).rows[0]?.role;
++  const result:OutputType={id,revision:p.revision+1};
++  if(input.action==="join"){
++    if(role)throw new SharedFailure(409,"You already belong to this playlist.");
++    const claim=await sql<{role:string}>`DELETE FROM sidewave_playlist_invites
++      WHERE digest=${hash} AND playlist_id=${id} AND expires_at>clock_timestamp() RETURNING role`.execute(tx);
++    if(!claim.rows.length)throw badInvite();
++    await sql`INSERT INTO sidewave_playlist_members(playlist_id,user_id,role)
++      VALUES(${id},${user},${claim.rows[0].role})`.execute(tx);
++  }else{
++    if(!role)throw unavailable();
++    if(input.action==="leave"?owner:!owner&&!(input.action==="edit"&&role==="editor"))throw forbidden();
++    if(p.revision!==input.revision)throw new SharedFailure(409,"Someone changed this playlist. Review the latest version and try again.");
++    switch(input.action){
++      case "edit":
++        await replaceTracks(tx,id,input.releaseIds);
++        await sql`UPDATE sidewave_shared_playlists SET name=${input.name} WHERE id=${id}`.execute(tx);
++        break;
++      case "invite":{
++        const code=crypto.randomUUID();
++        await sql`DELETE FROM sidewave_playlist_invites WHERE playlist_id=${id} AND expires_at<=now()`.execute(tx);
++        const count=await sql<{total:number}>`SELECT count(*)::int AS total FROM sidewave_playlist_invites
++          WHERE playlist_id=${id}`.execute(tx);
++        if(count.rows[0].total>=20)throw new SharedFailure(429,"Cancel an invitation before creating another.");
++        const created=await sql<{expires:Date}>`INSERT INTO sidewave_playlist_invites(playlist_id,digest,role)
++          VALUES(${id},${await digest(code)},${input.role}) RETURNING expires_at AS expires`.execute(tx);
++        result.code=code;
++        result.expires=new Date(created.rows[0].expires).toISOString();
++        break;
++      }
++      case "revoke":{
++        const removed=await sql`DELETE FROM sidewave_playlist_invites
++          WHERE id=${input.inviteId} AND playlist_id=${id} RETURNING id`.execute(tx);
++        if(!removed.rows.length)throw new SharedFailure(404,"Invitation unavailable.");
++        break;
++      }
++      case "role":
++      case "remove":
++      case "leave":{
++        const target=input.action==="leave"?user:input.member;
++        if(target===p.owner)throw forbidden();
++        const change=input.action==="role"
++          ? sql`UPDATE sidewave_playlist_members SET role=${input.role}`
++          : sql`DELETE FROM sidewave_playlist_members`;
++        const updated=await sql`${change} WHERE playlist_id=${id} AND user_id=${target} RETURNING user_id`.execute(tx);
++        if(!updated.rows.length)throw new SharedFailure(404,"Member unavailable.");
++        break;
++      }
++      case "delete":
++        await sql`DELETE FROM sidewave_shared_playlists WHERE id=${id}`.execute(tx);
++        return result;
++    }
++  }
++  await sql`UPDATE sidewave_shared_playlists SET revision=revision+1,updated_at=now() WHERE id=${id}`.execute(tx);
++  return result;
++}
++
++export function handle(request:Request){
++  return sharedRequest(request,async user=>{
++    if(request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")
++      throw new SharedFailure(415,"Expected JSON.");
++    const body=await request.text();
++    if(body.length>16000)throw new SharedFailure(413,"Playlist request too large.");
++    let raw:unknown;
++    try{raw=JSON.parse(body);}catch{throw new SharedFailure(400,"Invalid JSON.");}
++    const input=schema.safeParse(raw);
++    if(!input.success)throw new SharedFailure(400,"Check the playlist name, tracks or invitation code.");
++    return db.transaction().execute(tx=>write(tx,user,input.data));
++  });
++}
+*** Add File: components/SharedPlaylistsView.tsx
++import {useEffect,useRef,useState,type ReactNode} from "react";
++import {Link} from "react-router-dom";
++import {useQuery} from "@tanstack/react-query";
++import {ArrowDown,ArrowUp,Check,ChevronRight,Copy,Headphones,Link2,MoreHorizontal,Pause,Pencil,Plus,RefreshCw,Trash2,UserPlus,X} from "lucide-react";
++import {getShared,PlaylistError,type SharedPlaylist} from "../endpoints/account/shared_GET.schema";
++import {changeShared,type SharedAction} from "../endpoints/account/shared_POST.schema";
++import type {Playlist} from "../helpers/listenerState";
++import ReleaseBrowseView from "./ReleaseBrowseView";
++import css from "./SharedPlaylistsView.module.css";
++
++type Track={id:string;title:string;artist:string;art:ReactNode};
++type Props={
++  account?:number; id?:string; tracks:Track[]; playlists:Playlist[];
++  playing?:string; play:(id:string)=>void; cover:(ids:string[])=>ReactNode;
++  open:(id?:string,replace?:boolean)=>void; back:()=>void;
++};
++type Menu=
++  |{kind:"create"|"join"|"invite"|"rename"|"add"}
++  |{kind:"code";code:string;role:string}
++  |{kind:"member";member:SharedPlaylist["members"][number]}
++  |{kind:"track";index:number}
++  |{kind:"confirm";title:string;body:string;button:string;action:SharedAction};
++
++function Sheet({title,children,close}:{title:string;children:ReactNode;close:()=>void}){
++  const ref=useRef<HTMLDialogElement>(null);
++  useEffect(()=>{
++    const dialog=ref.current!;
++    dialog.showModal();
++    return ()=>dialog.close();
++  },[]);
++  return <dialog className={css.sheet} ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();close();}}>
++    <header><h2>{title}</h2><button aria-label="Close" type="button" onClick={close}><X size={21}/></button></header>
++    {children}
++  </dialog>;
++}
++const label=(role:string)=>role[0].toUpperCase()+role.slice(1);
++const count=(n:number)=>n+" track"+(n===1?"":"s");
++function message(error:unknown){
++  return error instanceof PlaylistError?error.message:"Shared playlists are unavailable. Try refreshing.";
++}
++export default function SharedPlaylistsView({account,id,playlists,tracks,playing,play,cover,open,back}:Props){
++  const [menu,setMenu]=useState<Menu|null>(null);
++  const [saving,setSaving]=useState(false);
++  const [error,setError]=useState("");
++  const [value,setValue]=useState("");
++  const [copied,setCopied]=useState("");
++  const alive=useRef(true);
++  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
++  const source=useQuery({
++    queryKey:["sidewave","shared",account,id??"all"],enabled:!!account,
++    queryFn:({signal})=>getShared(account!,id,signal),retry:false,gcTime:0,staleTime:0,
++    refetchOnWindowFocus:!menu&&!saving,refetchInterval:menu||saving?false:10000,
++  });
++  const items=source.isError?[]:source.data?.playlists??[];
++  const mix=id?items[0]:undefined;
++  const owner=mix?.role==="owner";
++  const editable=owner||mix?.role==="editor";
++  const base={id:mix?.id??"",revision:mix?.revision??0};
++  const byId=new Map(tracks.map(t=>[t.id,t]));
++  const options=tracks.filter(t=>!mix?.releaseIds.includes(t.id));
++  const edit=(releaseIds:string[],name=mix!.name):SharedAction=>({action:"edit",...base,name,releaseIds});
++  function show(next:Menu,initial=""){
++    setValue(initial);setCopied("");setError("");setMenu(next);
++  }
++  function close(){if(!saving){setMenu(null);setError("");setValue("");}}
++  const confirm=(title:string,body:string,button:string,action:SharedAction)=>show({kind:"confirm",title,body,button,action});
++  async function send(action:SharedAction){
++    if(!account||saving)return;
++    setSaving(true);setError("");
++    try{
++      const result=await changeShared(account,action);
++      if(!alive.current)return;
++      setMenu(null);setValue("");
++      if(action.action==="join"||action.action==="create"){open(result.id);return;}
++      if(action.action==="leave"||action.action==="delete"){open(undefined,true);return;}
++      await source.refetch();
++      if(alive.current&&result.code&&action.action==="invite")show({kind:"code",code:result.code,role:action.role});
++    }catch(e){
++      if(!alive.current)return;
++      if(id){setMenu(null);await source.refetch();}
++      if(alive.current)setError(message(e));
++    }finally{if(alive.current)setSaving(false);}
++  }
++
++  function form(){
++    if(!menu)return null;
++    const sheet=(title:string,body:ReactNode)=><Sheet key={menu.kind} title={title} close={close}>
++      {error&&<p className={css.alert} role="alert">{error}</p>}
++      <fieldset disabled={saving}>{body}</fieldset>
++    </Sheet>;
++    if(menu.kind==="code"){
++      return sheet(label(menu.role)+" invitation",<>
++        <p>Share this code with one listener. It expires in 24 hours and won’t be shown again.</p>
++        <code>{menu.code}</code>
++        <button className={css.primary} onClick={async()=>{
++          try{await navigator.clipboard.writeText(menu.code);setCopied("Copied");}
++          catch{setCopied("Select the code above to copy it.");}
++        }}>{copied==="Copied"?<Check/>:<Copy size={19}/>}{copied||"Copy code"}</button>
++        <button onClick={close}>Done</button>
++      </>);
++    }
++    if(menu.kind==="confirm")return sheet(menu.title,<>
++      <p>{menu.body}</p>
++      <button className={menu.action.action==="create"?css.primary:css.danger} onClick={()=>void send(menu.action)}>{menu.button}</button>
++      <button onClick={close}>Cancel</button>
++    </>);
++    if(menu.kind==="join"||menu.kind==="create"||menu.kind==="rename"){
++      const joining=menu.kind==="join";
++      return sheet(joining?"Join playlist":menu.kind==="create"?"New shared playlist":"Rename playlist",
++        <form onSubmit={e=>{
++          e.preventDefault();
++          const text=value.trim();
++          if(!text){setError(joining?"Enter an invitation code.":"Enter a playlist name.");return;}
++          if(joining){
++            if(!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text)){setError("Enter the full invitation code.");return;}
++            void send({action:"join",code:text});
++          }else if(mix)void send(edit(mix.releaseIds,text));
++          else void send({action:"create",name:text,releaseIds:[]});
++        }}>
++          <label>{joining?"Invite code":"Playlist name"}
++            <input autoFocus required maxLength={60} value={value} autoComplete="off" onChange={e=>setValue(e.target.value)}/>
++          </label>
++          <button className={css.primary}>{joining?"Join playlist":mix?"Save":"Create playlist"}</button>
++        </form>);
++    }
++    if(!mix)return null;
++    if(menu.kind==="invite")return sheet("Invite a listener",<>
++      <button onClick={()=>void send({...base,action:"invite",role:"editor"})}><Pencil/><span>Editor<small>Can rename, add, remove and reorder tracks.</small></span></button>
++      <button onClick={()=>void send({...base,action:"invite",role:"viewer"})}><Headphones/><span>Viewer<small>Can listen and see members.</small></span></button>
++    </>);
++    if(menu.kind==="add")return sheet("Add a track",options.map(t=>
++      <button key={t.id} onClick={()=>void send(edit([...mix.releaseIds,t.id]))}><Plus/><span>{t.title}<small>{t.artist}</small></span></button>
++    ));
++    if(menu.kind==="track"){
++      const i=menu.index;
++      const title=byId.get(mix.releaseIds[i])?.title??"Unavailable track";
++      const order=(delta?:number)=>{
++        const ids=mix.releaseIds.slice();
++        const [track]=ids.splice(i,1);
++        if(delta)ids.splice(i+delta,0,track);
++        return edit(ids);
++      };
++      return sheet(title,<>
++        {i>0&&<button onClick={()=>void send(order(-1))}><ArrowUp/>Move up</button>}
++        {i+1<mix.releaseIds.length&&<button onClick={()=>void send(order(1))}><ArrowDown/>Move down</button>}
++        <button className={css.danger} onClick={()=>confirm("Remove track?","Remove "+title+" from the playlist for everyone?","Remove",order())}><Trash2/>Remove track</button>
++      </>);
++    }
++    if(menu.kind==="member"){
++      const member=menu.member;
++      const role=member.role==="viewer"?"editor":"viewer";
++      return sheet(member.name,<>
++        <button onClick={()=>void send({...base,action:"role",member:member.id,role})}>Make {role}</button>
++        <button className={css.danger} onClick={()=>confirm("Remove member?",member.name+" will lose access to this playlist.","Remove",{...base,action:"remove",member:member.id})}>Remove member</button>
++      </>);
++    }
++    return null;
++  }
++
++  const hub=!id||!account;
++  return <ReleaseBrowseView title={hub?"Shared playlists":"Shared playlist"} hidden={false}
++    parent={id?"shared playlists":"Library"} onBack={()=>id?open(undefined,true):back()}
++    action={account?<button className={css.refresh} aria-label="Refresh playlists" disabled={saving} onClick={()=>{setError("");void source.refetch();}}><RefreshCw size={20}/></button>:null}>
++    <div className={css.body}>
++      {(source.error||error&&!menu)&&<p className={css.alert} role="alert">{error||message(source.error)}</p>}
++      {hub&&<div className={css.banner}>
++        <div><h2>Make a mix together</h2><p>{account?"Start a playlist or join one with an invite code.":"Sign in to create a playlist or use a friend’s invitation code."}</p></div>
++        <div className={css.duo} aria-hidden="true">{tracks[1]?.art}{tracks[0]?.art}</div>
++      </div>}
++      {!account?<Link className={css.primary} to="/login">Sign in</Link>:
++        source.isPending?<p role="status">Loading playlists…</p>:!id?<>
++        <div className={css.actions}>
++          <button className={css.primary} onClick={()=>show({kind:"create"})}><Plus size={20}/>Create</button>
++          <button className={css.join} onClick={()=>show({kind:"join"})}><Link2 size={20}/>Join</button>
++        </div>
++        <h2>Your shared playlists</h2>
++        {!items.length&&!source.isError&&<p>Playlists you create or join will appear here.</p>}
++        {items.map(item=><button key={item.id} className={css.row} onClick={()=>open(item.id)}>
++          <span className={css.cover}>{cover(item.releaseIds)}</span><span>{item.name}<small>{label(item.role)} · {count(item.releaseIds.length)}</small></span><ChevronRight size={20}/>
++        </button>)}
++        {!!playlists.length&&<>
++          <h2>Start from a private playlist</h2>
++          <p>Copy available tracks. Your original stays private.</p>
++          {playlists.map(p=><button key={p.id} className={css.row} onClick={()=>confirm("Make a shared copy?",p.name,"Copy",
++            {action:"create",name:p.name,releaseIds:p.releaseIds.filter(track=>byId.has(track))})}>
++            <Copy size={21}/><span>{p.name}</span><small>Copy</small>
++          </button>)}
++        </>}
++      </>:mix?<>
++        <div className={css.banner}><div><h2>{mix.name}</h2><p>{label(mix.role)} · {count(mix.releaseIds.length)}</p></div>
++          <div className={css.cover}>{cover(mix.releaseIds)}</div>
++        </div>
++        {editable&&<div className={css.controls}>
++          {owner&&<button className={css.primary} onClick={()=>show({kind:"invite"})}><UserPlus size={19}/>Invite</button>}
++          <button onClick={()=>show({kind:"rename"},mix.name)}><Pencil size={17}/>Rename</button>
++        </div>}
++        <div className={css.controls}><h2>Tracks</h2>{editable&&!!options.length&&mix.releaseIds.length<100&&
++          <button onClick={()=>show({kind:"add"})}><Plus size={20}/>Add track</button>}</div>
++        {!mix.releaseIds.length&&<p>No tracks yet.</p>}
++        {mix.releaseIds.map((key,index)=>{
++          const track=byId.get(key);
++          return <div key={key} className={css.row}>
++            <button className={css.song} disabled={!track} aria-pressed={playing===key} onClick={()=>play(key)}>
++              <span className={css.cover}>{track?.art}{playing===key&&<Pause size={21}/>}</span>
++              <span>{track?.title??"Unavailable track"}<small>{track?.artist}</small></span>
++            </button>
++            {editable&&<button aria-label={"Options for "+(track?.title??key)} onClick={()=>show({kind:"track",index})}><MoreHorizontal/></button>}
++          </div>;
++        })}
++        <h2>Members · {mix.members.length}</h2>
++        {mix.members.map(m=><div className={css.row} key={m.id}>
++          <span className={css.avatar} data-owner={m.role==="owner"}>{Array.from(m.name)[0]?.toUpperCase()}</span>
++          <span>{m.name}{account===m.id?" (you)":""}<small>{label(m.role)}</small></span>
++          {owner&&m.role!=="owner"&&<button aria-label={"Manage "+m.name} onClick={()=>show({kind:"member",member:m})}><MoreHorizontal/></button>}
++        </div>)}
++        {!!mix.invites.length&&<h2>Pending invitations</h2>}
++        {mix.invites.map(v=><div className={css.row} key={v.id}>
++          <span>{label(v.role)} invitation<small>Expires {new Date(v.expires).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"})}</small></span>
++          <button onClick={()=>confirm("Cancel invitation?","The code will stop working.","Revoke",{...base,action:"revoke",inviteId:v.id})}>Revoke</button>
++        </div>)}
++        <button className={css.danger} onClick={()=>owner
++          ?confirm("Delete playlist?","Everyone will lose access. This can’t be undone.","Delete",{...base,action:"delete"})
++          :confirm("Leave playlist?","You’ll need a new invitation to come back.","Leave",{...base,action:"leave"})}>
++          {owner?"Delete shared playlist":"Leave playlist"}
++        </button>
++      </>:<button onClick={()=>open(undefined,true)}>Back to shared playlists</button>}
++      {form()}
++    </div>
++  </ReleaseBrowseView>;
++}
+*** Add File: components/SharedPlaylistsView.module.css
++.body {padding-bottom:12px;overflow-wrap:anywhere}
++.body .banner {display:flex;align-items:center;gap:12px;justify-content:space-between;background:linear-gradient(145deg,#533a6c,#2a2138);padding:18px;border-radius:22px;margin-bottom:14px}
++.body.body h2 {margin:22px 0 10px;font-size:21px;line-height:1.15}
++.body.body .banner h2 {margin:0 0 10px;font-size:25px;letter-spacing:-.6px}
++.body .banner p {color:#e3d2ee}
++.body.body p,.sheet.sheet p {line-height:1.4;font-size:14px;margin-bottom:12px}
++.body.body .banner p {margin:0}
++.duo,.banner>.cover {position:relative;flex:0 0 80px;width:80px;height:80px}
++.duo>span {position:absolute;width:58px;height:58px;top:0;right:0;transform:rotate(9deg);border-radius:11px}
++.duo>span:last-child {left:0;top:auto;bottom:0;transform:rotate(-9deg)}
++.body button,.sheet button,.body a,button.refresh {background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--primary);font-weight:700;gap:8px;min-height:44px;min-width:42px;padding:6px}
++.body .actions,.body .controls {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
++.body .actions>* {flex:1}
++.body.body .controls h2 {margin:0 auto 0 0}
++.body .primary,.sheet .primary,.body .join {background:#d9bdfe;color:#2a153e;border-radius:14px;padding:9px 16px;font-weight:800}
++.body .join {background:#f0da8a}
++.body .row,.row .song {display:flex;align-items:center;width:100%;gap:12px;min-height:64px;text-align:left;color:inherit;padding:3px 0;font-weight:700}
++.row .song {flex:1;min-width:0;min-height:44px}
++.row .song[aria-pressed="true"] {color:#d9bdfe}
++.body .row>span:not(.cover,.avatar),.row .song>span:last-child {min-width:0;flex:1}
++.body .row small,.sheet button small {display:block;font-size:13px;font-weight:400;color:#c9b9d5;margin-top:3px}
++.row .cover,.avatar {position:relative;width:46px;flex:0 0 46px;height:46px}
++.cover>svg {position:absolute;inset:0;height:100%;width:100%;padding:12px;color:white;background:#16121b77;border-radius:9px}
++.avatar {display:grid;place-items:center;border-radius:50%;background:#d9bdfe;color:#2a153e}
++.avatar[data-owner=true] {background:#f0da8a}
++.body .danger,.sheet .danger {color:#ffa9a3}
++.body>.danger {width:100%;margin:14px 0 0;padding-top:14px;border-top:1px solid #4b3e54}
++.sheet {position:fixed;border:none;border-radius:22px;background:#30263b;color:#f9f1ff;width:min(90vw,375px);max-height:85dvh;margin:auto;padding:16px 20px 22px;overflow:auto}
++.sheet::backdrop {background:#080510aa}
++.sheet h2 {flex:1;font-size:21px;margin:0}
++.sheet header {display:flex;align-items:center;gap:8px;margin-bottom:12px}
++.sheet fieldset {border:0;min-width:0;padding:0;margin:0}
++.sheet fieldset button {display:flex;width:100%;min-height:50px;text-align:left}
++.sheet button>span {flex:1}
++.sheet code,.sheet input {display:block;background:#19141f;color:#f2e7ff;width:100%;border-radius:12px;padding:14px;overflow-wrap:anywhere;margin:10px 0 18px;font:inherit;border:1px solid #544462;user-select:text}
++.body .alert,.sheet .alert {color:#f0da8a;margin-bottom:12px}
++.body button:hover,.sheet button:hover {filter:brightness(1.16)}
++
+*** Update File: pages/_index.tsx
+@@
++import SharedPlaylistsView from "../components/SharedPlaylistsView";
+ import { getCatalog, type CatalogTrack } from "../endpoints/catalog_GET.schema";
+ import { useMusicPlayer } from "../helpers/useMusicPlayer";
+ import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
+ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+@@
+   const playlistTracks = playlist ? releasesFor(playlist,releases) : [];
+   const showingPlaylist = tab === "Library" && playlistId !== null;
+   const findingTracks = showingPlaylist && params.get("view") === "find";
+   const showingSaved = tab === "Library" && params.get("view") === "saved";
++  const showingShared = tab === "Library" && params.get("view") === "shared";
+   const savedItems = saved.flatMap(id => releases.find(item => item.id === id) ?? []);
+   const showingHistory = tab === "Library" && params.get("view") === "history";
+   const recent = useRecentSearches(String(account?.id ?? "guest"));
+   const showingRecent = tab === "Search" && params.get("view") === "recent";
+@@
+     next.set("collection", kind);
+     setParams(next, { state: { fromLibraryCollection: true } });
+   }
+ 
+-  function openBrowseView(view: "events" | "recent" | "find" | "saved" | "artists" | "history" | "podcasts" | "following") {
+-    const next = new URLSearchParams(params);
+-    next.set("tab", view === "find" || view === "history" || view === "saved" ? "library" : view === "events" || view === "recent" || view === "podcasts" || view === "artists" ? "search" : "home");
++  function openBrowseView(view: "shared" | "events" | "recent" | "find" | "saved" | "artists" | "history" | "podcasts" | "following") {
++    const next = new URLSearchParams(params);
++    next.set("tab", view === "shared" || view === "find" || view === "history" || view === "saved" ? "library" : view === "events" || view === "recent" || view === "podcasts" || view === "artists" ? "search" : "home");
+     next.delete("concert");
+     next.set("view", view);
+     setParams(next, { state: { fromBrowseView: true } });
+   }
+@@
+     }
+     const next = new URLSearchParams(params);
+     next.delete("view");
+     next.delete("concert");
++    next.delete("mix");
+     next.set("tab", destination.toLowerCase());
+     setParams(next, { replace: true });
+   }
+ 
+@@
+               }} />}
+             {findingTracks && playlist && <PlaylistSearchView name={playlist.name} items={playlistTracks} rows={rows}
+               art={<PlaylistCover tracks={playlistTracks} />} hidden={releaseId !== null || artistId !== null}
+               onBack={() => closeBrowseView()} />}
++            {showingShared && <SharedPlaylistsView
++              key={params.get("mix")??"all"} id={params.get("mix")??undefined}
++              account={account?.id} playlists={playlists}
++              tracks={releases.map(item=>({...item,art:<RecordCover track={item}/>}))}
++              cover={ids=><PlaylistCover tracks={ids.flatMap(id=>releases.find(r=>r.id===id)??[])}/>}
++              playing={playing?track?.id:undefined}
++              play={id=>{const index=releaseIndexById.get(id);if(index!==undefined)toggle(index);}}
++              back={()=>closeBrowseView()}
++              open={(id,replace)=>setParams({tab:"library",view:"shared",...(id?{mix:id}:{})},{replace})}
++            />}
+             {showingSaved && <SavedReleasesView items={savedItems} rows={rows}
+               art={<PlaylistCover tracks={[...savedItems].reverse()} />}
+               hidden={releaseId !== null || artistId !== null} onBack={() => closeBrowseView()}
+               onBrowse={() => { closeBrowseView(false, "Search"); setTab("Search"); }} />}
+@@
+                   saved={savedKey !== undefined && savedEpisodeKeys.includes(savedKey)}
+                   onToggleSave={savedKey === undefined ? undefined : () => toggleSavedEpisode(savedKey)}
+                   onBack={closeEpisode} onOpenEpisode={openEpisode} />}
+               </>
+-            ) : collection || showingRecent || findingTracks || showingSaved || showingEvents || showingArtistDirectory || showingHistory || showingPodcastDirectory || showingFollowing || genreSlug !== null ? null : <>
++            ) : collection || showingShared || showingRecent || findingTracks || showingSaved || showingEvents || showingArtistDirectory || showingHistory || showingPodcastDirectory || showingFollowing || genreSlug !== null ? null : <>
+             {showingPlaylist ? (
+               <header className={styles.playlistHeader} style={playlistColor}>
+                 <button className={styles.icon} aria-label="Back to Library" onClick={() => setPlaylistId(null)}><ArrowLeft size={22} /></button>
+                 <button className={styles.icon} aria-label="Invite collaborators" onClick={()=>panelGo("invite",{playlistName:playlist?.name??"My playlist"})}><UserPlus size={22}/></button>
+@@
+                 {total === 0 && <p role="status">No matches. Try a different search.</p>}
+               </>}
+               {tab === "Library" && !showingPlaylist && <>
+                 <div className={styles.libraryCollections}>
++                  <button className={styles.libraryCollection} type="button" onClick={() => openBrowseView("shared")}>
++                    <span className={styles.libraryCollectionIcon} aria-hidden="true" style={{background:"linear-gradient(140deg,#d9bdfe,#f0afcb)",color:"#2a153e"}}><UserPlus size={23}/></span>
++                    <span><strong>Shared playlists</strong><small>Create or join a playlist</small></span>
++                    <ChevronRight size={18} aria-hidden="true" />
++                  </button>
+                   <button className={styles.libraryCollection} type="button" onClick={() => openCollection("artists")}>
+                     <span className={styles.libraryCollectionIcon} aria-hidden="true"><UsersRound size={23} /></span>
+                     <span><strong>Artists</strong><small>{followedArtists.length} followed</small></span>
+                     <ChevronRight size={18} aria-hidden="true" />
+@@
+                 else if (releaseId !== null) closeRelease(false, name);
+                 else if (collection) closeCollection(false, name);
+                 else if (genreSlug !== null) closeGenre(false, name);
+                 else if (podcastId !== null) closePodcast(name === "Home" && tab === "Home" && episodeId === null, name);
+-                else if (showingRecent || findingTracks || showingSaved || showingEvents || showingArtistDirectory || showingHistory || showingPodcastDirectory || showingFollowing) closeBrowseView(false, name);
++                else if (showingShared || showingRecent || findingTracks || showingSaved || showingEvents || showingArtistDirectory || showingHistory || showingPodcastDirectory || showingFollowing) closeBrowseView(false, name);
+                 setTab(name);
+               }}><Icon size={20} />{name}</button>)}
+             </nav>
+           </>
+*** End Patch

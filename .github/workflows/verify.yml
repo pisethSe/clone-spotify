@@ -1,0 +1,58 @@
+name: Verify Sidewave
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --reporter expanded
+      - name: Render the iPhone screen index
+        run: bash test/review.sh
+      - run: flutter build web --no-pub --no-web-resources-cdn
+  ios:
+    needs: [api, flutter]
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: plutil -lint ios/Runner/PrivacyInfo.xcprivacy ios/Runner/Info.plist ios/Runner/Runner.entitlements
+      - run: flutter build ios --release --no-codesign --no-pub --dart-define=SIDEWAVE_API=https://api.sidewave.invalid
+      - run: test -s build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
+
